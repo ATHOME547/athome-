@@ -3450,8 +3450,13 @@ function renderTenants2(){
     return JSON.stringify(t).toLowerCase().includes(q)||allRooms.includes(q);
   });
 
-  // Sort by name
-  list.sort((a,b)=>(a.tenant['ชื่อ-นามสกุล']||'')>(b.tenant['ชื่อ-นามสกุล']||'')?1:-1);
+  // Sort by room number (ห้องแรกของผู้เช่า; ปัจจุบันใช้เฉพาะห้องที่ยังอยู่)
+  const roomCmp=(x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+  const sortKey=g=>{
+    const rs=(isCurrent?g.rooms.filter(r=>!r['วันที่ออก']):g.rooms).map(r=>r['ห้องเลขที่']||'').filter(Boolean).sort(roomCmp);
+    return rs[0]||'~';
+  };
+  list.sort((a,b)=>roomCmp(sortKey(a),sortKey(b))||(a.tenant['ชื่อ-นามสกุล']||'').localeCompare(b.tenant['ชื่อ-นามสกุล']||'','th'));
 
   if(!list.length){document.getElementById('tenantList2').innerHTML='<div style="text-align:center;padding:30px;color:var(--text3);">ไม่พบข้อมูล</div>';return;}
 
@@ -3462,7 +3467,7 @@ function renderTenants2(){
     const rooms=g.rooms;
     const firstChar=(t['ชื่อ-นามสกุล']||'?').charAt(0);
     let charHdr='';
-    if(firstChar!==lastChar){
+    if(false&&firstChar!==lastChar){ // ปิดหัวข้อตัวอักษร เพราะตอนนี้เรียงตามเลขห้อง
       lastChar=firstChar;
       charHdr=`<div style="font-size:10px;color:var(--text3);letter-spacing:0.08em;padding:4px 2px;margin:8px 0 6px;">${firstChar}</div>`;
     }
