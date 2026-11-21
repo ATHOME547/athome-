@@ -3450,8 +3450,14 @@ function renderTenants2(){
     return JSON.stringify(t).toLowerCase().includes(q)||allRooms.includes(q);
   });
 
-  // Sort by room number (ห้องแรกของผู้เช่า; ปัจจุบันใช้เฉพาะห้องที่ยังอยู่)
-  const roomCmp=(x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+  // Sort by zone (S→A→B แบบหน้าบิล/ห้อง) แล้วตามเลขห้อง (ห้องแรกของผู้เช่า; ปัจจุบันใช้เฉพาะห้องที่ยังอยู่)
+  const zoneOrder={'S':0,'A':1,'B':2};
+  const zoneOf=c=>String(c||'').trim().toUpperCase().charAt(0);
+  const roomCmp=(x,y)=>{
+    const oa=zoneOrder[zoneOf(x)]??3, ob=zoneOrder[zoneOf(y)]??3;
+    if(oa!==ob)return oa-ob;
+    return String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+  };
   const sortKey=g=>{
     const rs=(isCurrent?g.rooms.filter(r=>!r['วันที่ออก']):g.rooms).map(r=>r['ห้องเลขที่']||'').filter(Boolean).sort(roomCmp);
     return rs[0]||'~';
@@ -3460,16 +3466,18 @@ function renderTenants2(){
 
   if(!list.length){document.getElementById('tenantList2').innerHTML='<div style="text-align:center;padding:30px;color:var(--text3);">ไม่พบข้อมูล</div>';return;}
 
-  // Group by first character
-  let lastChar='';
+  // Group by zone (หัวข้อโซนแบบหน้าบิล)
+  const zoneColors={'S':'var(--red)','A':'var(--green)','B':'var(--yellow)'};
+  let lastZone=null;
   document.getElementById('tenantList2').innerHTML=list.map(g=>{
     const t=g.tenant;
     const rooms=g.rooms;
-    const firstChar=(t['ชื่อ-นามสกุล']||'?').charAt(0);
+    const key=sortKey(g);
+    const zone=key==='~'?'':zoneOf(key);
     let charHdr='';
-    if(false&&firstChar!==lastChar){ // ปิดหัวข้อตัวอักษร เพราะตอนนี้เรียงตามเลขห้อง
-      lastChar=firstChar;
-      charHdr=`<div style="font-size:10px;color:var(--text3);letter-spacing:0.08em;padding:4px 2px;margin:8px 0 6px;">${firstChar}</div>`;
+    if(zone!==lastZone){
+      lastZone=zone;
+      charHdr=`<div style="font-size:10px;font-weight:600;margin:10px 0 6px 2px;color:${zoneColors[zone]||'var(--text3)'};">${zone?'โซน '+zone:'ไม่ระบุห้อง'}</div>`;
     }
 
     // Payment dot
