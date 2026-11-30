@@ -1038,6 +1038,26 @@ function findBillTenant(code,billMonth){
   }
   return leaving||active;
 }
+// Rooms in billMonth whose bill is missing, or still unpaid under a different tenant than the one
+// findBillTenant picks (e.g. new tenant / room swap after the month's bills were already made).
+// Paid bills are left alone. Skips tenants who only moved in after billMonth.
+// Newest bill month only — older months are settled (some rooms there were skipped on purpose).
+function roomsNeedingBillSync(billMonth){
+  const p=String(billMonth||'').split('/');if(p.length!==2)return[];
+  const ms=sortMonths([...new Set(DATA.bills.map(b=>b['เดือน/ปี']).filter(Boolean))]);
+  if(ms[ms.length-1]!==billMonth)return[];
+  let by=parseInt(p[1]);if(by>2500)by-=543;
+  const bIdx=by*12+parseInt(p[0])-1;
+  const out=[];
+  [...new Set(DATA.tenants.filter(t=>t['ห้องเลขที่']).map(t=>normCode(t['ห้องเลขที่'])))].forEach(nc=>{
+    const t=findBillTenant(nc,billMonth);if(!t)return;
+    const d=parseThai(String(t['วันที่เข้าอยู่']||''));
+    if(d&&!isNaN(d)&&d.getFullYear()*12+d.getMonth()>bIdx)return;
+    const b=DATA.bills.find(x=>normCode(x['ห้องเลขที่'])===nc&&(x['เดือน/ปี']||'')===billMonth);
+    if(!b||(b['สถานะ']!=='ชำระแล้ว'&&t['รหัสผู้เช่า']&&b['รหัสผู้เช่า']!==t['รหัสผู้เช่า']))out.push(t['ห้องเลขที่']);
+  });
+  return out;
+}
 function getTName(room,bill){
   const id=bill&&bill['รหัสผู้เช่า'];
   let t=id?DATA.tenants.find(x=>x['รหัสผู้เช่า']===id&&normCode(x['ห้องเลขที่'])===normCode(room)):null;
@@ -1124,7 +1144,11 @@ function renderBillsTable(){
   if(genBtn){
     if(bills.length===0&&hasMeterData){genBtn.style.display='block';genBtn.innerHTML='<i class="ti ti-bolt" style="font-size:16px;vertical-align:-2px;"></i> สร้างบิลเดือนนี้';}
     else if(emptyBills>0){genBtn.style.display='block';genBtn.innerHTML='<i class="ti ti-bolt" style="font-size:16px;vertical-align:-2px;"></i> คำนวณบิลจากมิเตอร์';}
-    else{genBtn.style.display='none';}
+    else{
+      const sync=bills.length?roomsNeedingBillSync(billCurrentMonth):[];
+      if(sync.length){genBtn.style.display='block';genBtn.innerHTML=`<i class="ti ti-refresh" style="font-size:16px;vertical-align:-2px;"></i> อัปเดตบิลผู้เช่าใหม่ ${sync.length} ห้อง (${sync.join(', ')})`;}
+      else genBtn.style.display='none';
+    }
   }
   let totalAmt=0,paidAmt=0,unpaidAmt=0;
   bills.forEach(b=>{const t=fmtN(b['รวม']);totalAmt+=t;if(b['สถานะ']==='ชำระแล้ว'){paidAmt+=t;}else{const p=fmtN(b['ยอดชำระ']);paidAmt+=p;unpaidAmt+=(t-p);}});
@@ -1730,7 +1754,13 @@ async function generateBills(){
   // month? then only ever update" — so a room that failed to save (mobile drop mid-request)
   // stays retryable by pressing the button again, instead of being stuck missing forever.
   // One tenant per room for this month — includes someone who moves out during curMonth.
+  // Month already has bills (none empty) → only touch the rooms that need a new-tenant sync,
+  // so other rooms' amounts / % adjustments aren't recalculated.
+  const curBills=DATA.bills.filter(b=>(b['เดือน/ปี']||'')===curMonth);
+  const hasEmpty=curBills.some(b=>!b['รวม']||b['รวม']===''||b['รวม']==='0'||parseFloat(b['รวม'])===0);
+  const onlyRooms=(curBills.length&&!hasEmpty)?new Set(roomsNeedingBillSync(curMonth).map(normCode)):null;
   const activeTenants=[...new Set(DATA.tenants.filter(t=>t['ห้องเลขที่']).map(t=>normCode(t['ห้องเลขที่'])))]
+    .filter(nc=>!onlyRooms||onlyRooms.has(nc))
     .map(nc=>findBillTenant(nc,curMonth)).filter(Boolean);
   for(const t of activeTenants){
     const code=t['ห้องเลขที่']||'';
