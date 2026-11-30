@@ -1015,7 +1015,9 @@ function getFilteredBills(){return billCurrentMonth?DATA.bills.filter(b=>(b['เ
 function fmt(n){const x=parseFloat((n+'').replace(/,/g,''));return isNaN(x)?'0':x.toLocaleString('th-TH');}
 function fmtN(n){const x=parseFloat((n+'').replace(/,/g,''));return isNaN(x)?0:x;}
 // Tenant who held the room in billMonth ('MM/YYYY'). A tenant still owns the bill of the month
-// they move out in — the room only counts as vacant from the following month.
+// they move out in — the room only counts as vacant from the following month — UNLESS a new
+// tenant already moved into that room by that month (room swap / replacement): then the bill
+// belongs to the new (current) tenant.
 function findBillTenant(code,billMonth){
   const nc=normCode(code);
   const rows=DATA.tenants.filter(t=>normCode(t['ห้องเลขที่'])===nc);
@@ -1023,13 +1025,17 @@ function findBillTenant(code,billMonth){
   const p=String(billMonth||'').split('/');if(p.length!==2)return active;
   let by=parseInt(p[1]);if(by>2500)by-=543;
   const bIdx=by*12+parseInt(p[0])-1;
+  const mIdx=s=>{const d=parseThai(String(s||''));return(!d||isNaN(d))?null:d.getFullYear()*12+d.getMonth();};
   let leaving=null,leavingIdx=Infinity;
   rows.forEach(t=>{
     if(!t['วันที่ออก'])return;
-    const d=parseThai(String(t['วันที่ออก']));if(!d||isNaN(d))return;
-    const oIdx=d.getFullYear()*12+d.getMonth();
+    const oIdx=mIdx(t['วันที่ออก']);if(oIdx===null)return;
     if(oIdx>=bIdx&&oIdx<leavingIdx){leaving=t;leavingIdx=oIdx;}
   });
+  if(leaving&&leavingIdx===bIdx&&active){
+    const inIdx=mIdx(active['วันที่เข้าอยู่']);
+    if(inIdx===null||inIdx<=bIdx)return active;
+  }
   return leaving||active;
 }
 function getTName(room,bill){
@@ -1750,7 +1756,7 @@ async function generateBills(){
     for(let attempt=0;attempt<2&&!ok;attempt++){
       try{
         if(existing){
-          const data={'ค่าเช่า':rent,'ค่าน้ำ':waterCost,'ค่าไฟ':elecCost,'ค่าส่วนกลาง':rCommon,'ค่าจอดรถยนต์':carCost,'ค่าจอดมอเตอร์':motoCost,'ส่วนลด':pDiscount,'รวม':total,'หน่วยไฟเก่า':elecOld,'หน่วยไฟใหม่':elecNew,'หน่วยน้ำเก่า':waterOld,'หน่วยน้ำใหม่':waterNew};
+          const data={'รหัสผู้เช่า':t['รหัสผู้เช่า']||existing['รหัสผู้เช่า']||'','ค่าเช่า':rent,'ค่าน้ำ':waterCost,'ค่าไฟ':elecCost,'ค่าส่วนกลาง':rCommon,'ค่าจอดรถยนต์':carCost,'ค่าจอดมอเตอร์':motoCost,'ส่วนลด':pDiscount,'รวม':total,'หน่วยไฟเก่า':elecOld,'หน่วยไฟใหม่':elecNew,'หน่วยน้ำเก่า':waterOld,'หน่วยน้ำใหม่':waterNew};
           const rowIndex=DATA.bills.indexOf(existing)+1;
           const res=await apiPost({sheet:'บิลรายเดือน',action:'update_row',rowIndex,data});
           if(res.success){Object.assign(existing,data);ok=true;if(attempt===0)updated++;}
