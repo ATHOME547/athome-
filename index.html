@@ -1014,29 +1014,18 @@ function populateFilters(){
 function getFilteredBills(){return billCurrentMonth?DATA.bills.filter(b=>(b['เดือน/ปี']||b[Object.keys(b)[0]])===billCurrentMonth):DATA.bills;}
 function fmt(n){const x=parseFloat((n+'').replace(/,/g,''));return isNaN(x)?'0':x.toLocaleString('th-TH');}
 function fmtN(n){const x=parseFloat((n+'').replace(/,/g,''));return isNaN(x)?0:x;}
-// Tenant who held the room in billMonth ('MM/YYYY'). A tenant still owns the bill of the month
-// they move out in — the room only counts as vacant from the following month — UNLESS a new
-// tenant already moved into that room by that month (room swap / replacement): then the bill
-// belongs to the new (current) tenant.
+// Bill tenant = whoever the ผู้เช่า sheet currently assigns to the room (no วันที่ออก).
+// Move-in/out dates are ignored on purpose (user rule 2026-11-30): a room with nobody assigned is
+// vacant. Mid-month swaps / last-month charges are handled by hand with the % buttons in bill detail.
+// billMonth is kept in the signature for callers but no longer used.
 function findBillTenant(code,billMonth){
   const nc=normCode(code);
-  const rows=DATA.tenants.filter(t=>normCode(t['ห้องเลขที่'])===nc);
-  const active=rows.find(t=>!t['วันที่ออก'])||null;
-  const p=String(billMonth||'').split('/');if(p.length!==2)return active;
-  let by=parseInt(p[1]);if(by>2500)by-=543;
-  const bIdx=by*12+parseInt(p[0])-1;
-  const mIdx=s=>{const d=parseThai(String(s||''));return(!d||isNaN(d))?null:d.getFullYear()*12+d.getMonth();};
-  let leaving=null,leavingIdx=Infinity;
-  rows.forEach(t=>{
-    if(!t['วันที่ออก'])return;
-    const oIdx=mIdx(t['วันที่ออก']);if(oIdx===null)return;
-    if(oIdx>=bIdx&&oIdx<leavingIdx){leaving=t;leavingIdx=oIdx;}
-  });
-  if(leaving&&leavingIdx===bIdx&&active){
-    const inIdx=mIdx(active['วันที่เข้าอยู่']);
-    if(inIdx===null||inIdx<=bIdx)return active;
-  }
-  return leaving||active;
+  return DATA.tenants.find(t=>normCode(t['ห้องเลขที่'])===nc&&!t['วันที่ออก'])||null;
+}
+// Tenant written on an existing bill (by its รหัสผู้เช่า + room), falling back to the room's current tenant.
+function billOwnerTenant(code,b){
+  const id=b&&b['รหัสผู้เช่า'];
+  return(id&&DATA.tenants.find(x=>x['รหัสผู้เช่า']===id&&normCode(x['ห้องเลขที่'])===normCode(code)))||findBillTenant(code);
 }
 // Rooms in billMonth whose bill is missing, or still unpaid under a different tenant than the one
 // findBillTenant picks (e.g. new tenant / room swap after the month's bills were already made).
@@ -1240,7 +1229,7 @@ function openBillDetail(idx){
   document.getElementById('bdStatusBadge').innerHTML=`<span style="background:${st.bg};color:${st.color};font-size:10px;padding:3px 8px;border-radius:20px;font-weight:600;">${st.label}</span>`;
   document.getElementById('bdVacantSection').style.display='none';
   document.getElementById('bdBillContent').style.display='block';
-  const tenant=findBillTenant(code,b['เดือน/ปี']);
+  const tenant=billOwnerTenant(code,b);
   const moveIn=tenant?tenant['วันที่เข้าอยู่']:'';
   const billMonth=b['เดือน/ปี']||'';
   let isPartial=false,partialReason='';
