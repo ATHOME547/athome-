@@ -362,6 +362,7 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
         <button id="bdPayBtn" onclick="showPaymentModal()" style="width:100%;padding:13px;border-radius:10px;font-family:var(--font);font-size:14px;font-weight:700;cursor:pointer;background:var(--green);color:#000;border:none;"></button>
         <button id="bdCancelPayBtn" onclick="cancelPayment()" style="display:none;width:100%;padding:12px;border-radius:10px;font-family:var(--font);font-size:12px;font-weight:500;cursor:pointer;background:transparent;border:1.5px solid var(--red);color:var(--red);"><i class="ti ti-arrow-back-up" style="font-size:16px;vertical-align:-2px;"></i> ยกเลิกการชำระ</button>
         <button id="bdSendInvoice" onclick="sendLineBill('invoice')" style="width:100%;padding:12px;border-radius:10px;font-family:var(--font);font-size:13px;font-weight:700;cursor:pointer;background:transparent;border:1.5px solid var(--blue);color:var(--blue);"><i class="ti ti-send" style="font-size:16px;vertical-align:-2px;"></i> ส่งใบแจ้งหนี้</button>
+        <button id="bdSendReminder" onclick="sendLineBill('reminder')" style="width:100%;padding:12px;border-radius:10px;font-family:var(--font);font-size:13px;font-weight:700;cursor:pointer;background:transparent;border:1.5px solid #E67E22;color:#E67E22;"><i class="ti ti-bell-ringing" style="font-size:16px;vertical-align:-2px;"></i> ส่งแจ้งเตือนค้างชำระ</button>
         <div id="bdSendDivider" style="height:1px;background:var(--border2);margin:4px 0;"></div>
         <button id="bdSendReceipt" onclick="sendLineBill('receipt')" style="width:100%;padding:12px;border-radius:10px;font-family:var(--font);font-size:13px;font-weight:700;cursor:pointer;background:transparent;border:1.5px solid var(--green);color:var(--green);"><i class="ti ti-send" style="font-size:16px;vertical-align:-2px;"></i> ส่งใบเสร็จ</button>
       </div>
@@ -1292,6 +1293,8 @@ function openBillDetail(idx){
   const showInvoice=b['สถานะ']!=='ชำระแล้ว';
   const showReceipt=paidAmt>0;
   if(sendInvoiceBtn)sendInvoiceBtn.style.display=showInvoice?'block':'none';
+  const sendReminderBtn=document.getElementById('bdSendReminder');
+  if(sendReminderBtn)sendReminderBtn.style.display=showInvoice?'block':'none';
   if(sendReceiptBtn)sendReceiptBtn.style.display=showReceipt?'block':'none';
   if(sendDivider)sendDivider.style.display=(showInvoice&&showReceipt)?'block':'none';
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -1424,10 +1427,10 @@ async function sendLineBill(type){
   const b=DATA.bills[billDetailIdx];if(!b)return;
   const code=b['ห้องเลขที่']||'';
   const month=b['เดือน/ปี']||'';
-  const label=type==='receipt'?'ใบเสร็จ':'ใบแจ้งหนี้';
+  const label={receipt:'ใบเสร็จ',reminder:'แจ้งเตือนค้างชำระ'}[type]||'ใบแจ้งหนี้';
   const name=getTName(code,b);
   if(!confirm('ส่ง'+label+'ห้อง '+code+' ('+name+') เดือน '+formatMonthFull(month)+' ทาง LINE ใช่หรือไม่?'))return;
-  const btnId=type==='receipt'?'bdSendReceipt':'bdSendInvoice';
+  const btnId={receipt:'bdSendReceipt',reminder:'bdSendReminder'}[type]||'bdSendInvoice';
   const btn=document.getElementById(btnId);
   if(btn){btn.innerHTML='<i class="ti ti-loader" style="font-size:16px;vertical-align:-2px;"></i> กำลังส่ง...';btn.disabled=true;}
   try{
