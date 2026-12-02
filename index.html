@@ -307,7 +307,10 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
     <div class="page-head">
       <div class="page-head-bar">
         <span class="page-head-title"><i class="ti ti-receipt" aria-hidden="true"></i>บิลรายเดือน</span>
-        <button id="billSendAllBtn" onclick="sendAllUnpaidBills()" style="background:var(--green);color:#000;border:none;padding:6px 12px;border-radius:8px;font-size:11px;font-weight:700;font-family:var(--font);cursor:pointer;"><i class="ti ti-send" style="font-size:14px;vertical-align:-2px;"></i> ส่งทั้งหมด</button>
+        <div style="display:flex;gap:6px;">
+          <button id="billRemindAllBtn" onclick="sendAllUnpaidBills('reminder')" style="background:#E67E22;color:#fff;border:none;padding:6px 12px;border-radius:8px;font-size:11px;font-weight:700;font-family:var(--font);cursor:pointer;"><i class="ti ti-bell-ringing" style="font-size:14px;vertical-align:-2px;"></i> ทวงทั้งหมด</button>
+          <button id="billSendAllBtn" onclick="sendAllUnpaidBills()" style="background:var(--green);color:#000;border:none;padding:6px 12px;border-radius:8px;font-size:11px;font-weight:700;font-family:var(--font);cursor:pointer;"><i class="ti ti-send" style="font-size:14px;vertical-align:-2px;"></i> ส่งทั้งหมด</button>
+        </div>
       </div>
     </div>
     <div class="month-picker" style="margin-bottom:10px;">
@@ -1448,12 +1451,15 @@ async function sendLineBill(type){
   }
 }
 
-async function sendAllUnpaidBills(){
-  const unpaid=getFilteredBills().filter(b=>b['สถานะ']!=='ชำระแล้ว');
-  const btn=document.getElementById('billSendAllBtn');
+// type 'invoice' (green ส่งทั้งหมด) or 'reminder' (orange ทวงทั้งหมด) — same flow, different LINE card.
+async function sendAllUnpaidBills(type='invoice'){
+  const isReminder=type==='reminder';
+  const unpaid=getFilteredBills().filter(b=>b['สถานะ']!=='ชำระแล้ว'&&(!isReminder||fmtN(b['รวม'])-fmtN(b['ยอดชำระ'])>0));
+  const btn=document.getElementById(isReminder?'billRemindAllBtn':'billSendAllBtn');
   if(!unpaid.length){alert('ไม่มีบิลค้างชำระในเดือนนี้');return;}
   const roomList=unpaid.map(b=>b['ห้องเลขที่']).join(', ');
-  if(!confirm('ส่งใบแจ้งค่าเช่าให้ห้องที่ค้างชำระ '+unpaid.length+' ห้อง เดือน '+formatMonthFull(billCurrentMonth)+'\n('+roomList+')\n\nยืนยันส่งจริงหรือไม่?'))return;
+  const what=isReminder?'แจ้งเตือนค้างชำระ (การ์ดสีส้ม)':'ใบแจ้งค่าเช่า';
+  if(!confirm('ส่ง'+what+'ให้ห้องที่ค้างชำระ '+unpaid.length+' ห้อง เดือน '+formatMonthFull(billCurrentMonth)+'\n('+roomList+')\n\nยืนยันส่งจริงหรือไม่?'))return;
   const orig=btn.innerHTML;
   btn.disabled=true;
   let sent=0,failed=0;const failRooms=[];
@@ -1461,7 +1467,7 @@ async function sendAllUnpaidBills(){
     const code=b['ห้องเลขที่']||'';
     btn.innerHTML='<i class="ti ti-loader" style="font-size:14px;vertical-align:-2px;"></i> กำลังส่ง ('+(sent+failed+1)+'/'+unpaid.length+')';
     try{
-      const res=await apiPost({sheet:'บิลรายเดือน',action:'send_line',data:{room:code,month:billCurrentMonth,type:'invoice'}});
+      const res=await apiPost({sheet:'บิลรายเดือน',action:'send_line',data:{room:code,month:billCurrentMonth,type}});
       if(res.success)sent++;else{failed++;failRooms.push(code);}
     }catch(e){failed++;failRooms.push(code);}
   }
