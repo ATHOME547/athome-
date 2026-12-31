@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>คัดลอกเลขบัญชี</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f2f2;color:#222;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans Thai",Sarabun,sans-serif;padding:20px 16px}
+main{max-width:420px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden}
+header{background:#c0392b;color:#fff;text-align:center;padding:14px;font-size:18px;font-weight:700}
+.in{padding:20px;text-align:center}
+.s{color:#666;font-size:15px}
+.no{font-size:30px;font-weight:700;margin:6px 0;user-select:all;-webkit-user-select:all}
+button{width:100%;min-height:56px;margin-top:16px;border:0;border-radius:12px;background:#c0392b;color:#fff;font:inherit;font-size:19px;font-weight:700;cursor:pointer}
+button.ok{background:#1e8449}
+#msg{min-height:24px;margin-top:12px;font-size:15px;color:#444}
+</style>
+</head>
+<body>
+<main>
+<header>หอพัก แอทโฮม</header>
+<div class="in">
+<div class="s" id="bank"></div>
+<div class="no" id="no"></div>
+<div class="s" id="name"></div>
+<button id="btn" type="button">คัดลอกเลขบัญชี</button>
+<div id="msg" aria-live="polite"></div>
+</div>
+</main>
+<script>
+// ข้อมูลมากับลิงก์ในบิล หลังเครื่องหมาย # (ไม่ถูกส่งไปที่เซิร์ฟเวอร์): #b=ธนาคาร&a=เลขบัญชี&n=ชื่อบัญชี
+var p=new URLSearchParams(location.hash.slice(1)),$=function(i){return document.getElementById(i)};
+var acc=p.get('a')||'',digits=/^[\d-]{8,20}$/.test(acc)?acc.replace(/-/g,''):'';
+$('bank').textContent=p.get('b')||'';
+$('no').textContent=digits?acc:'';
+$('name').textContent=p.get('n')||'';
+if(!digits){$('btn').style.display='none';$('msg').textContent='ไม่พบเลขบัญชี กรุณาเปิดจากปุ่มในบิล';}
+function oldCopy(t){
+  var e=document.createElement('textarea');e.value=t;e.readOnly=true;e.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(e);e.select();e.setSelectionRange(0,t.length);
+  var ok=false;try{ok=document.execCommand('copy');}catch(x){}
+  e.remove();return ok;
+}
+function done(ok){
+  $('btn').textContent=ok?'คัดลอกแล้ว ✓':'คัดลอกเลขบัญชี';$('btn').className=ok?'ok':'';
+  $('msg').textContent=ok?'เปิดแอปธนาคารแล้วกดวางได้เลย':'คัดลอกไม่สำเร็จ กรุณากดค้างที่ตัวเลขด้านบนเพื่อคัดลอก';
+  if(ok)setTimeout(function(){$('btn').textContent='คัดลอกเลขบัญชี';$('btn').className='';},4000);
+}
+$('btn').onclick=function(){
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(digits).then(function(){done(true)},function(){done(oldCopy(digits))});
+  else done(oldCopy(digits));
+};
+</script>
+</body>
+</html>
