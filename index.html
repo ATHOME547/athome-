@@ -403,7 +403,7 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
     <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">ข้อมูลทั่วไป <span style="color:var(--red);">* จำเป็น</span></div>
     <div style="background:var(--surface);border:1px solid var(--border2);border-radius:10px;overflow:hidden;margin-bottom:12px;">
       <div style="display:flex;align-items:center;padding:11px 14px;border-bottom:1px solid var(--surface2);gap:10px;"><span style="font-size:12px;color:var(--text2);width:90px;flex-shrink:0;">ชื่อ-นามสกุล <span style="color:var(--red);">*</span></span><input id="at_name" class="inline-input" placeholder="ชื่อ นามสกุล"></div>
-      <div style="display:flex;align-items:center;padding:11px 14px;border-bottom:1px solid var(--surface2);gap:10px;"><span style="font-size:12px;color:var(--text2);width:90px;flex-shrink:0;">เบอร์โทร</span><input id="at_phone" class="inline-input" placeholder="0XX-XXX-XXXX" type="tel"></div>
+      <div style="display:flex;align-items:center;padding:11px 14px;border-bottom:1px solid var(--surface2);gap:10px;"><span style="font-size:12px;color:var(--text2);width:90px;flex-shrink:0;">เบอร์โทร</span><input id="at_phone" class="inline-input" placeholder="0XX-XXX-XXXX" type="tel" onblur="this.value=formatPhone(this.value)"></div>
       <div style="display:flex;align-items:center;padding:11px 14px;border-bottom:1px solid var(--surface2);gap:10px;"><span style="font-size:12px;color:var(--text2);width:90px;flex-shrink:0;">วันที่เข้าอยู่ <span style="color:var(--red);">*</span></span><input id="at_date" class="inline-input" type="date"></div>
       <div style="display:flex;align-items:center;padding:11px 14px;border-bottom:1px solid var(--surface2);gap:10px;"><span style="font-size:12px;color:var(--text2);width:90px;flex-shrink:0;">เงินมัดจำ</span><input id="at_deposit" class="inline-input" placeholder="0" type="number" inputmode="numeric" style="color:var(--yellow);font-family:var(--mono);font-weight:700;"><span style="font-size:12px;color:var(--text2);">บาท</span></div>
       <div style="display:flex;align-items:center;padding:11px 14px;gap:10px;"><span style="font-size:12px;color:var(--text2);width:90px;flex-shrink:0;">ส่วนลด</span><input id="at_personal_discount" class="inline-input" placeholder="0" type="number" inputmode="numeric" style="color:var(--purple);font-family:var(--mono);font-weight:700;"><span style="font-size:12px;color:var(--text2);">บาท/เดือน</span></div>
@@ -963,7 +963,7 @@ function loadCachedData(){
     if(!s)return false;
     const c=JSON.parse(s);
     if(!c||!c.rooms)return false;
-    DATA={rooms:c.rooms||[],tenants:c.tenants||[],bills:c.bills||[],meter:c.meter||[],extraIncome:c.extraIncome||[],maintenance:c.maintenance||[]};
+    DATA={rooms:c.rooms||[],tenants:fixTenantPhones(c.tenants||[]),bills:c.bills||[],meter:c.meter||[],extraIncome:c.extraIncome||[],maintenance:c.maintenance||[]};
     dataLoaded=true;
     return true;
   }catch{return false;}
@@ -1033,7 +1033,7 @@ async function loadData(){
   }
   try{
     const recentMonths=getRecentMonths(12).join(',');
-    const[rooms,tenants,bills,meter,extraIncome]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า'),fetchSheet('บิลรายเดือน',recentMonths),fetchMeter(recentMonths),fetchSheet('รายได้เสริม')]);
+    const[rooms,tenants,bills,meter,extraIncome]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า').then(fixTenantPhones),fetchSheet('บิลรายเดือน',recentMonths),fetchMeter(recentMonths),fetchSheet('รายได้เสริม')]);
     loadedBillMonths.clear();loadedMeterMonths.clear();
     getRecentMonths(12).forEach(m=>{loadedBillMonths.add(m);loadedMeterMonths.add(m);});
     let maintenance=[];
@@ -1391,7 +1391,7 @@ async function reloadBillDetail(){
   const prevBill=DATA.bills[billDetailIdx];
   const prevKey=prevBill?{code:prevBill['ห้องเลขที่'],month:prevBill['เดือน/ปี']}:null;
   try{
-    const[rooms,tenants,bills,meter]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า'),fetchSheet('บิลรายเดือน'),fetchMeter()]);
+    const[rooms,tenants,bills,meter]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า').then(fixTenantPhones),fetchSheet('บิลรายเดือน'),fetchMeter()]);
     DATA={rooms,tenants,bills,meter};
   }catch(e){alert('โหลดข้อมูลไม่สำเร็จ: '+e.message);if(btn){btn.innerHTML=orig;btn.disabled=false;}return;}
   if(btn){btn.innerHTML=orig;btn.disabled=false;}
@@ -2063,6 +2063,18 @@ function getCurrentMonthStr(){
   return `${String(m.value).padStart(2,'0')}/${y.value}`;
 }
 
+// เบอร์โทรเป็น 0XX-XXX-XXXX เสมอ (ชีทตัดเลข 0 ตัวหน้าเมื่อพิมพ์ไม่มีขีด) · เบอร์รูปแบบอื่นคงไว้ตามเดิม
+function formatPhone(v){
+  const raw=String(v??'').trim();
+  if(!/^\+?[\d\s().-]+$/.test(raw))return raw;
+  let d=raw.replace(/\D/g,'');
+  if(/^66\d{9}$/.test(d))d='0'+d.slice(2);
+  if(/^[689]\d{8}$/.test(d))d='0'+d;
+  if(/^0\d{9}$/.test(d))return d.slice(0,3)+'-'+d.slice(3,6)+'-'+d.slice(6);
+  if(/^02\d{7}$/.test(d))return'02-'+d.slice(2,5)+'-'+d.slice(5);
+  return raw;
+}
+function fixTenantPhones(rows){rows.forEach(t=>{t['เบอร์โทร']=formatPhone(t['เบอร์โทร']);});return rows;}
 function normCode(s){return String(s||'').trim().replace(/\s+/g,' ').toUpperCase();}
 function normMonth(s){return String(s||'').trim();}
 
@@ -2865,7 +2877,7 @@ function openEditTenantInfo(){
       ['หมายเหตุ','ei_note',t['หมายเหตุ']||'','text'],
     ].map(([l,id,v,type])=>`<div style="margin-bottom:12px;">
       <div style="font-size:11px;color:var(--text2);margin-bottom:5px;">${l}</div>
-      <input id="${id}" type="${type}" value="${v}" style="width:100%;background:var(--surface2);border:1.5px solid var(--border2);color:var(--text);padding:10px 12px;border-radius:8px;font-family:var(--font);font-size:14px;box-sizing:border-box;" placeholder="${l}">
+      <input id="${id}" type="${type}" value="${v}" ${type==='tel'?'onblur="this.value=formatPhone(this.value)"':''} style="width:100%;background:var(--surface2);border:1.5px solid var(--border2);color:var(--text);padding:10px 12px;border-radius:8px;font-family:var(--font);font-size:14px;box-sizing:border-box;" placeholder="${l}">
     </div>`).join('')}
     <div style="display:flex;gap:8px;margin-top:4px;">
       <button onclick="document.getElementById('editInfoModal').remove()" style="flex:1;padding:13px;background:var(--surface2);border:1px solid var(--border2);color:var(--text2);border-radius:10px;font-family:var(--font);font-size:14px;cursor:pointer;">ยกเลิก</button>
@@ -2879,7 +2891,7 @@ async function saveEditTenantInfo(){
   const t=findTenant();
   if(!t)return;
   const name=document.getElementById('ei_name').value.trim();
-  const phone=document.getElementById('ei_phone').value.trim();
+  const phone=formatPhone(document.getElementById('ei_phone').value);
   const deposit=document.getElementById('ei_deposit').value.trim();
   const discount=document.getElementById('ei_discount').value.trim();
   const lineid=document.getElementById('ei_lineid').value.trim();
@@ -3610,7 +3622,8 @@ function renderTenants2(){
     if(!q)return true;
     const t=g.tenant;
     const allRooms=g.rooms.map(r=>r['ห้องเลขที่']||'').join(' ').toLowerCase();
-    return JSON.stringify(t).toLowerCase().includes(q)||allRooms.includes(q);
+    const qd=/^[\d-]+$/.test(q)?q.replace(/-/g,''):'';
+    return JSON.stringify(t).toLowerCase().includes(q)||allRooms.includes(q)||(qd.length>=3&&String(t['เบอร์โทร']||'').replace(/\D/g,'').includes(qd));
   });
 
   // Sort by zone (S→A→B แบบหน้าบิล/ห้อง) แล้วตามเลขห้อง (ห้องแรกของผู้เช่า; ปัจจุบันใช้เฉพาะห้องที่ยังอยู่)
@@ -3812,7 +3825,7 @@ function atPickRoom(){
 
 async function saveNewTenant(){
   const name=document.getElementById('at_name').value.trim();
-  const phone=document.getElementById('at_phone').value.trim();
+  const phone=formatPhone(document.getElementById('at_phone').value);
   const room=document.getElementById('at_room').value.trim();
   const dateVal=document.getElementById('at_date').value;
   const deposit=document.getElementById('at_deposit').value.trim();
