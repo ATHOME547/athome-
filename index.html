@@ -768,7 +768,10 @@ async function fetchWithTimeout(url,options,timeoutMs){
 
 // มิเตอร์/บิลรายเดือน โหลดมาแค่ 12 เดือนล่าสุด ตำแหน่งใน DATA จึงไม่ตรงกับเลขแถวจริงในชีท
 // (เคยทำให้ค่าไปเขียนทับแถวของเดือน/ห้องอื่น) — ก่อนแก้หรือลบแถว ต้องหาเลขแถวจริงจากชีทเต็มด้วย เดือน+ห้อง เสมอ
-const MONTH_SHEETS={'มิเตอร์':'meter','บิลรายเดือน':'bills'};
+// มิเตอร์แยกเป็น 2 ชีท แต่ในแอปรวมไว้ใน DATA.meter ชุดเดียว (มิเตอร์หลักใช้รหัส MAIN-…)
+const TENANT_METER_SHEET='มิเตอร์ผู้เช่า';
+const MAIN_METER_SHEET='มิเตอร์หลัก';
+const MONTH_SHEETS={[TENANT_METER_SHEET]:'meter',[MAIN_METER_SHEET]:'meter','บิลรายเดือน':'bills'};
 const ROW_INDEX_TTL=30000;
 const rowIndexCache={};
 function rowKey(r){return normMonth(r['เดือน/ปี'])+'|'+normCode(r['ห้องเลขที่']);}
@@ -916,6 +919,11 @@ async function fetchSheet(name,month){
   throw lastErr;
 }
 
+async function fetchMeter(month){
+  const[tenant,main]=await Promise.all([fetchSheet(TENANT_METER_SHEET,month),fetchSheet(MAIN_METER_SHEET,month)]);
+  return tenant.concat(main);
+}
+
 function doRefresh(){
   const btn=document.querySelector('.refresh-btn');
   if(btn){btn.style.transform='rotate(360deg)';btn.style.transition='transform 0.5s';}
@@ -970,10 +978,9 @@ async function ensureMonthLoaded(kind,month){
   if(!month)return;
   const set=kind==='bills'?loadedBillMonths:loadedMeterMonths;
   if(set.has(month))return;
-  const sheetName=kind==='bills'?'บิลรายเดือน':'มิเตอร์';
   const target=kind==='bills'?DATA.bills:DATA.meter;
   try{
-    const rows=await fetchSheet(sheetName,month);
+    const rows=await(kind==='bills'?fetchSheet('บิลรายเดือน',month):fetchMeter(month));
     rows.forEach(r=>{
       const dup=target.some(x=>normCode(x['ห้องเลขที่']||'')===normCode(r['ห้องเลขที่']||'')&&(x['เดือน/ปี']||'')===(r['เดือน/ปี']||''));
       if(!dup)target.push(r);
@@ -1002,7 +1009,7 @@ async function loadData(){
   }
   try{
     const recentMonths=getRecentMonths(12).join(',');
-    const[rooms,tenants,bills,meter,extraIncome]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า'),fetchSheet('บิลรายเดือน',recentMonths),fetchSheet('มิเตอร์',recentMonths),fetchSheet('รายได้เสริม')]);
+    const[rooms,tenants,bills,meter,extraIncome]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า'),fetchSheet('บิลรายเดือน',recentMonths),fetchMeter(recentMonths),fetchSheet('รายได้เสริม')]);
     loadedBillMonths.clear();loadedMeterMonths.clear();
     getRecentMonths(12).forEach(m=>{loadedBillMonths.add(m);loadedMeterMonths.add(m);});
     let maintenance=[];
@@ -1360,7 +1367,7 @@ async function reloadBillDetail(){
   const prevBill=DATA.bills[billDetailIdx];
   const prevKey=prevBill?{code:prevBill['ห้องเลขที่'],month:prevBill['เดือน/ปี']}:null;
   try{
-    const[rooms,tenants,bills,meter]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า'),fetchSheet('บิลรายเดือน'),fetchSheet('มิเตอร์')]);
+    const[rooms,tenants,bills,meter]=await Promise.all([fetchSheet('ห้องพัก'),fetchSheet('ผู้เช่า'),fetchSheet('บิลรายเดือน'),fetchMeter()]);
     DATA={rooms,tenants,bills,meter};
   }catch(e){alert('โหลดข้อมูลไม่สำเร็จ: '+e.message);if(btn){btn.innerHTML=orig;btn.disabled=false;}return;}
   if(btn){btn.innerHTML=orig;btn.disabled=false;}
@@ -1942,14 +1949,14 @@ async function saveMainMeter(){
     if(existingRow){
       const idx=DATA.meter.indexOf(existingRow)+1;
       try{
-        const res=await apiPost({sheet:'มิเตอร์',action:'update_row',rowIndex:idx,data});
+        const res=await apiPost({sheet:MAIN_METER_SHEET,action:'update_row',rowIndex:idx,data});
         if(res.success){Object.assign(existingRow,data);saved++;}
       }catch{}
     }else{
       const newRow={'เดือน/ปี':curMonth,'ห้องเลขที่':mm.code,'หน่วยน้ำ':'','หน่วยไฟ':'','ยอดน้ำ':'','ยอดไฟ':''};
       Object.assign(newRow,data);
       try{
-        const res=await apiPost({sheet:'มิเตอร์',action:'append_row',data:newRow});
+        const res=await apiPost({sheet:MAIN_METER_SHEET,action:'append_row',data:newRow});
         if(res.success){DATA.meter.push(newRow);saved++;}
       }catch{}
     }
@@ -2182,11 +2189,11 @@ async function saveAllMeter(){
       try{
         if(curEntry){
           const rowIdx=DATA.meter.indexOf(curEntry)+1;
-          const res=await apiPost({sheet:'มิเตอร์',action:'update_row',rowIndex:rowIdx,data:{[oldCol]:oldVal,[newCol]:newVal,[unitCol]:units}});
+          const res=await apiPost({sheet:TENANT_METER_SHEET,action:'update_row',rowIndex:rowIdx,data:{[oldCol]:oldVal,[newCol]:newVal,[unitCol]:units}});
           if(res.success){curEntry[oldCol]=oldVal;curEntry[newCol]=newVal;curEntry[unitCol]=units;ok=true;}
         }else{
           const newRow={'เดือน/ปี':curMonth,'ห้องเลขที่':code,[oldCol]:oldVal,[newCol]:newVal,[unitCol]:units};
-          const res=await apiPost({sheet:'มิเตอร์',action:'append_row',data:newRow});
+          const res=await apiPost({sheet:TENANT_METER_SHEET,action:'append_row',data:newRow});
           if(res.success){DATA.meter.push(newRow);ok=true;}
         }
       }catch{}
