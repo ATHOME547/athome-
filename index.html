@@ -766,8 +766,33 @@ async function fetchWithTimeout(url,options,timeoutMs){
   }
 }
 
+// มิเตอร์/บิลรายเดือน โหลดมาแค่ 12 เดือนล่าสุด ตำแหน่งใน DATA จึงไม่ตรงกับเลขแถวจริงในชีท
+// (เคยทำให้ค่าไปเขียนทับแถวของเดือน/ห้องอื่น) — ก่อนแก้หรือลบแถว ต้องหาเลขแถวจริงจากชีทเต็มด้วย เดือน+ห้อง เสมอ
+const MONTH_SHEETS={'มิเตอร์':'meter','บิลรายเดือน':'bills'};
+const ROW_INDEX_TTL=30000;
+const rowIndexCache={};
+function rowKey(r){return normMonth(r['เดือน/ปี'])+'|'+normCode(r['ห้องเลขที่']);}
+async function resolveSheetRow(sheet,localIndex){
+  const local=DATA[MONTH_SHEETS[sheet]][localIndex-1];
+  if(!local)throw new Error('ไม่พบแถวข้อมูล กรุณารีเฟรชแล้วลองใหม่');
+  const key=rowKey(local);
+  let c=rowIndexCache[sheet];
+  if(!c||Date.now()-c.at>ROW_INDEX_TTL||!c.map.has(key)){
+    const map=new Map();
+    (await fetchSheet(sheet)).forEach((r,i)=>{const k=rowKey(r);if(!map.has(k))map.set(k,i+1);});
+    c=rowIndexCache[sheet]={at:Date.now(),map};
+  }
+  if(!c.map.has(key))throw new Error('ไม่พบแถวนี้ในชีท กรุณารีเฟรชแล้วลองใหม่');
+  return c.map.get(key);
+}
+
 // POST ข้อมูลไปยัง Apps Script
 async function apiPost(payload){
+  if(MONTH_SHEETS[payload.sheet]&&(payload.action==='update_row'||payload.action==='delete_row')){
+    if(payload.action==='delete_row')delete rowIndexCache[payload.sheet];
+    payload={...payload,rowIndex:await resolveSheetRow(payload.sheet,payload.rowIndex)};
+    if(payload.action==='delete_row')delete rowIndexCache[payload.sheet];
+  }
   const res=await fetchWithTimeout(API_URL,{method:'POST',body:JSON.stringify(payload)},15000);
   const json=await res.json();
   // ทุกจุดที่บันทึกข้อมูลสำเร็จ (จ่ายเงิน, ลบบิล, แก้บิล, บันทึกมิเตอร์ ฯลฯ) ต้องอัปเดตแคชในเครื่องด้วย
