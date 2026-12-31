@@ -134,6 +134,20 @@ tr:last-child td{border-bottom:none;}
 .meter-units.ok{color:#4fdc9a;font-weight:600;}
 .meter-units.warn-red{color:var(--red);font-weight:700;}
 .meter-units.warn-yellow{color:var(--yellow);font-weight:700;}
+.meter-seg{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:4px;margin-bottom:10px;}
+.meter-seg button{flex:1;border:none;background:transparent;color:var(--text2);padding:11px 4px;border-radius:9px;font-family:var(--font);font-size:14px;font-weight:700;cursor:pointer;}
+.meter-seg button.active{background:var(--green);color:#000;}
+.meter-seg i{font-size:17px;vertical-align:-2px;}
+.mm-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:10px;}
+.mm-title{font-size:14px;font-weight:700;margin-bottom:8px;}
+.mm-fields{display:flex;gap:8px;}
+.mm-fields label{flex:1;min-width:0;font-size:12px;color:var(--text2);}
+.mm-fields .meter-input{display:block;width:100%;height:44px;margin-top:4px;font-size:16px;box-sizing:border-box;}
+.mm-rate{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border-radius:8px;background:var(--bg);font-size:12px;color:var(--text2);}
+.mm-rate b{font-family:var(--mono);font-size:18px;color:var(--text2);white-space:nowrap;}
+.mm-rate.ok b{color:var(--green);}
+.mm-rate.warn b,.mm-rate.warn span{color:var(--red);}
+.mm-prev{font-size:12px;color:var(--text2);margin-top:7px;}
 .save-all-btn{width:100%;padding:13px;background:var(--green);color:#000;border:none;border-radius:var(--r);font-family:var(--font);font-size:15px;font-weight:700;cursor:pointer;margin-bottom:8px;-webkit-appearance:none;}
 .save-all-btn:disabled{opacity:0.5;cursor:not-allowed;}
 .save-all-btn:active{opacity:0.8;}
@@ -525,9 +539,12 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
         </div>
       </div>
 
-      <button onclick="showMainMeterModal()" style="width:100%;padding:10px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;font-family:var(--font);font-size:12px;font-weight:600;color:var(--text2);cursor:pointer;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="ti ti-building" style="font-size:16px;color:var(--green);"></i>มิเตอร์หลัก (อาคาร)</button>
+      <div class="meter-seg">
+        <button id="meterModeMain" onclick="setMeterMode('main')"><i class="ti ti-building" aria-hidden="true"></i> มิเตอร์หลัก</button>
+        <button id="meterModeTenant" class="active" onclick="setMeterMode('tenant')"><i class="ti ti-users" aria-hidden="true"></i> มิเตอร์ผู้เช่า</button>
+      </div>
 
-      <div style="display:flex;gap:6px;margin-bottom:10px;">
+      <div id="meterTypeRow" style="display:flex;gap:6px;margin-bottom:10px;">
         <button class="meter-type-btn active" data-type="water" onclick="setMeterType('water')"><i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ</button>
         <button class="meter-type-btn" data-type="electric" onclick="setMeterType('electric')"><i class="ti ti-bolt" style="font-size:14px;vertical-align:-2px;"></i> ไฟ</button>
       </div>
@@ -540,7 +557,8 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
       <input type="hidden" id="meterEntryMonthSel" value="">
       <input type="hidden" id="meterEntryYearSel" value="">
 
-      <div class="meter-table-card">
+      <div id="mainMeterRows" style="display:none;"></div>
+      <div class="meter-table-card" id="tenantMeterCard">
         <div class="meter-row meter-row-header">
           <div style="width:50px;">ห้อง</div>
           <div style="width:50px;text-align:right;">เก่า</div>
@@ -550,7 +568,7 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
         <div id="meterEntryRows"></div>
       </div>
 
-      <button class="save-all-btn" id="saveAllMeterBtn" onclick="saveAllMeter()"><i class="ti ti-cloud-upload" style="font-size:16px;vertical-align:-2px;"></i> บันทึกทั้งหมด</button>
+      <button class="save-all-btn" id="saveAllMeterBtn" onclick="saveMeterPage()"><i class="ti ti-cloud-upload" style="font-size:16px;vertical-align:-2px;"></i> บันทึกทั้งหมด</button>
       <div class="toast" id="meterSaveToast"></div>
     </div>
 
@@ -1882,86 +1900,132 @@ async function togglePayment(rowIndex, newStatus){
 
 
 /* ===== METER ENTRY ===== */
-let METER_STATE={mode:'entry',type:'water',zone:'ALL',month:'',entries:{}};
+let METER_STATE={mode:'tenant',type:'water',zone:'ALL',month:'',entries:{},mainEntries:{}};
 
 const MAIN_METERS=[
-  {code:'MAIN-W1',label:'<i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ อาคาร S',unitCol:'หน่วยน้ำ',amtCol:'ยอดน้ำ',color:'var(--blue)'},
-  {code:'MAIN-W2',label:'<i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ อาคาร A',unitCol:'หน่วยน้ำ',amtCol:'ยอดน้ำ',color:'var(--blue)'},
-  {code:'MAIN-W3',label:'<i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ อาคาร B',unitCol:'หน่วยน้ำ',amtCol:'ยอดน้ำ',color:'var(--blue)'},
-  {code:'MAIN-E1',label:'<i class="ti ti-bolt" style="font-size:14px;vertical-align:-2px;"></i> ไฟ หอพัก',unitCol:'หน่วยไฟ',amtCol:'ยอดไฟ',color:'var(--yellow)'}
+  {code:'MAIN-W1',name:'น้ำ อาคาร S',label:'<i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ อาคาร S',unitCol:'หน่วยน้ำ',amtCol:'ยอดน้ำ',color:'var(--blue)'},
+  {code:'MAIN-W2',name:'น้ำ อาคาร A',label:'<i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ อาคาร A',unitCol:'หน่วยน้ำ',amtCol:'ยอดน้ำ',color:'var(--blue)'},
+  {code:'MAIN-W3',name:'น้ำ อาคาร B',label:'<i class="ti ti-droplet" style="font-size:14px;vertical-align:-2px;"></i> น้ำ อาคาร B',unitCol:'หน่วยน้ำ',amtCol:'ยอดน้ำ',color:'var(--blue)'},
+  {code:'MAIN-E1',name:'ไฟ หอพัก',label:'<i class="ti ti-bolt" style="font-size:14px;vertical-align:-2px;"></i> ไฟ หอพัก',unitCol:'หน่วยไฟ',amtCol:'ยอดไฟ',color:'var(--yellow)'}
 ];
 
-function showMainMeterModal(){
-  const curMonth=getMeterMonthStr();
-  const prevMonth=calcPrevMonth(curMonth);
-  const existing=document.getElementById('mainMeterModal');if(existing)existing.remove();
-  const modal=document.createElement('div');modal.id='mainMeterModal';
-  modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:1002;display:flex;align-items:flex-end;';
-  let rows='';
-  MAIN_METERS.forEach(mm=>{
-    const prev=DATA.meter.find(m=>(m['ห้องเลขที่']||'')===mm.code&&(m['เดือน/ปี']||'')===prevMonth);
-    const cur=DATA.meter.find(m=>(m['ห้องเลขที่']||'')===mm.code&&(m['เดือน/ปี']||'')===curMonth);
-    const prevUnit=prev?prev[mm.unitCol]||'':'';
-    const curUnit=cur?cur[mm.unitCol]||'':'';
-    const curAmt=cur?cur[mm.amtCol]||'':'';
-    rows+=`<div style="padding:10px 0;border-bottom:1px solid var(--surface2);">
-      <div style="font-size:12px;color:${mm.color};font-weight:600;margin-bottom:6px;">${mm.label}</div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <div style="flex:1;">
-          <div style="font-size:10px;color:var(--text3);margin-bottom:3px;">จำนวนหน่วย${prevUnit?' (เดิม: '+prevUnit+')':''}</div>
-          <input type="text" inputmode="numeric" data-mmcode="${mm.code}" data-field="unit" value="${curUnit}" placeholder="หน่วย" style="width:100%;background:var(--surface2);border:1.5px solid ${mm.color};color:var(--text);padding:8px 10px;border-radius:8px;font-family:var(--mono);font-size:14px;font-weight:700;text-align:center;box-sizing:border-box;">
-        </div>
-        <div style="flex:1;">
-          <div style="font-size:10px;color:var(--text3);margin-bottom:3px;">ยอดเงิน (บาท)</div>
-          <input type="text" inputmode="numeric" data-mmcode="${mm.code}" data-field="amt" value="${curAmt}" placeholder="฿" style="width:100%;background:var(--surface2);border:1.5px solid ${mm.color};color:var(--yellow);padding:8px 10px;border-radius:8px;font-family:var(--mono);font-size:14px;font-weight:700;text-align:center;box-sizing:border-box;">
-        </div>
-      </div>
+function setMeterMode(mode){
+  METER_STATE.mode=mode;
+  const main=mode==='main';
+  document.getElementById('meterModeMain').classList.toggle('active',main);
+  document.getElementById('meterModeTenant').classList.toggle('active',!main);
+  document.getElementById('meterZoneBtns').style.display=main?'none':'flex';
+  document.getElementById('meterTypeRow').style.display=main?'none':'flex';
+  document.getElementById('tenantMeterCard').style.display=main?'none':'';
+  document.getElementById('mainMeterRows').style.display=main?'':'none';
+  renderMeterEntry();
+}
+
+function saveMeterPage(){return METER_STATE.mode==='main'?saveMainMeter():saveAllMeter();}
+
+function findMainMeter(code,month){return DATA.meter.find(m=>(m['ห้องเลขที่']||'')===code&&(m['เดือน/ปี']||'')===month);}
+function mainMeterNum(v){return parseFloat(String(v==null?'':v).replace(/,/g,''));}
+
+// ค่าที่โชว์ในช่อง = ที่พิมพ์ค้างไว้ (ยังไม่บันทึก) ถ้าไม่มีก็ใช้ค่าในชีท
+function mainMeterValue(mm,field,month){
+  const typed=METER_STATE.mainEntries[mm.code+'|'+field];
+  if(typed!==undefined)return typed;
+  const cur=findMainMeter(mm.code,month);
+  return cur?cur[field==='unit'?mm.unitCol:mm.amtCol]||'':'';
+}
+
+function renderMainMeters(){
+  const month=getMeterMonthStr(),prevMonth=calcPrevMonth(month);
+  document.getElementById('mainMeterRows').innerHTML=MAIN_METERS.map(mm=>{
+    const prev=findMainMeter(mm.code,prevMonth);
+    const field=(f,label)=>{
+      const v=mainMeterValue(mm,f,month);
+      const cls=v===''?'':(METER_STATE.mainEntries[mm.code+'|'+f]===undefined?' saved':' has-value');
+      return `<label>${label}<input type="text" inputmode="decimal" class="meter-input${cls}" data-mmcode="${mm.code}" data-field="${f}" value="${v}" placeholder="แตะเพื่อกรอก" oninput="onMainMeterInput(this)" onkeydown="mainMeterKeyDown(event,this)"></label>`;
+    };
+    const pu=prev?mainMeterNum(prev[mm.unitCol]):NaN,pa=prev?mainMeterNum(prev[mm.amtCol]):NaN;
+    const prevText=isNaN(pu)&&isNaN(pa)?'เดือนก่อน: ยังไม่มีข้อมูล':`เดือนก่อน ${isNaN(pu)?'—':fmt(pu)} หน่วย · ฿${isNaN(pa)?'—':fmt(pa)}${pu>0&&pa>0?' · '+(pa/pu).toFixed(2)+' บาท/หน่วย':''}`;
+    return `<div class="mm-card">
+      <div class="mm-title" style="color:${mm.color};">${mm.label}</div>
+      <div class="mm-fields">${field('unit','หน่วยที่ใช้')}${field('amt','ยอดเงิน (บาท)')}</div>
+      <div class="mm-rate" id="mmRate-${mm.code}" aria-live="polite"><span></span><b></b></div>
+      <div class="mm-prev">${prevText}</div>
     </div>`;
-  });
-  modal.innerHTML=`<div style="background:var(--surface);border-radius:16px 16px 0 0;border-top:1px solid var(--border2);padding:16px;width:100%;box-sizing:border-box;max-height:85vh;overflow-y:auto;">
-    <div style="width:36px;height:4px;background:var(--border2);border-radius:2px;margin:0 auto 12px;"></div>
-    <div style="font-size:15px;font-weight:700;margin-bottom:3px;"><i class="ti ti-building" style="font-size:18px;vertical-align:-2px;"></i> มิเตอร์หลัก (อาคาร)</div>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">${formatMonthFull(curMonth)}</div>
-    ${rows}
-    <div style="display:flex;gap:8px;margin-top:14px;">
-      <button onclick="document.getElementById('mainMeterModal').remove()" style="flex:1;padding:12px;background:var(--surface2);border:1px solid var(--border2);color:var(--text2);border-radius:10px;font-family:var(--font);font-size:13px;cursor:pointer;">ยกเลิก</button>
-      <button onclick="saveMainMeter()" style="flex:2;padding:12px;background:var(--green);color:#000;border:none;border-radius:10px;font-family:var(--font);font-size:14px;font-weight:700;cursor:pointer;"><i class="ti ti-cloud-upload" style="font-size:16px;vertical-align:-2px;"></i> บันทึก</button>
-    </div>
-  </div>`;
-  document.body.appendChild(modal);
+  }).join('');
+  MAIN_METERS.forEach(updateMainMeterRate);
+}
+
+// ราคาต่อหน่วย = ยอดเงิน ÷ หน่วย คำนวณสดตอนพิมพ์ เตือนถ้าต่างจากเดือนก่อนมาก (มักเป็นเลขพิมพ์ผิด/สลับช่อง)
+function updateMainMeterRate(mm){
+  const box=document.getElementById('mmRate-'+mm.code);if(!box)return;
+  const month=getMeterMonthStr();
+  const u=mainMeterNum(mainMeterValue(mm,'unit',month)),a=mainMeterNum(mainMeterValue(mm,'amt',month));
+  let label='ราคาต่อหน่วย',value='—',cls='';
+  if(u>0&&a>0){
+    const rate=a/u,prev=findMainMeter(mm.code,calcPrevMonth(month));
+    const prevRate=prev?mainMeterNum(prev[mm.amtCol])/mainMeterNum(prev[mm.unitCol]):NaN;
+    const odd=prevRate>0&&isFinite(prevRate)&&(rate>prevRate*1.6||rate<prevRate*0.6);
+    value=rate.toFixed(2)+' บาท';cls=odd?'warn':'ok';
+    if(odd)label='ต่างจากเดือนก่อนมาก ลองเช็คเลข';
+  }
+  box.className='mm-rate '+cls;
+  box.children[0].textContent=label;box.children[1].textContent=value;
+}
+
+function onMainMeterInput(el){
+  const cleaned=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');
+  if(cleaned!==el.value)el.value=cleaned;
+  const mm=MAIN_METERS.find(m=>m.code===el.dataset.mmcode);
+  const key=mm.code+'|'+el.dataset.field;
+  delete METER_STATE.mainEntries[key];
+  const saved=String(mainMeterValue(mm,el.dataset.field,getMeterMonthStr()));
+  if(cleaned!==saved)METER_STATE.mainEntries[key]=cleaned;
+  el.className='meter-input'+(cleaned===''?'':cleaned===saved?' saved':' has-value');
+  updateMainMeterRate(mm);
+}
+
+function mainMeterKeyDown(event,el){
+  if(event.key!=='Enter')return;
+  event.preventDefault();
+  const all=Array.from(document.querySelectorAll('#mainMeterRows .meter-input'));
+  const next=all[all.indexOf(el)+1];
+  if(next){next.focus();next.select();}else el.blur();
 }
 
 async function saveMainMeter(){
+  const entries=METER_STATE.mainEntries;
+  if(!Object.keys(entries).length){alert('ยังไม่ได้กรอกข้อมูลใหม่');return;}
   const curMonth=getMeterMonthStr();
-  const btn=document.querySelector('#mainMeterModal button:last-child');
-  if(btn){btn.innerHTML='⏳ กำลังบันทึก...';btn.disabled=true;}
-  let saved=0;
+  const btn=document.getElementById('saveAllMeterBtn');const orig=btn.innerHTML;
+  btn.innerHTML='⏳ กำลังบันทึก...';btn.disabled=true;
+  let saved=0;const failed=[];
   for(const mm of MAIN_METERS){
-    const unitInput=document.querySelector('#mainMeterModal [data-mmcode="'+mm.code+'"][data-field="unit"]');
-    const amtInput=document.querySelector('#mainMeterModal [data-mmcode="'+mm.code+'"][data-field="amt"]');
-    const unitVal=unitInput?unitInput.value.trim():'';
-    const amtVal=amtInput?amtInput.value.trim():'';
-    if(!unitVal&&!amtVal)continue;
-    const existingRow=DATA.meter.find(m=>(m['ห้องเลขที่']||'')===mm.code&&(m['เดือน/ปี']||'')===curMonth);
-    const data={};
-    if(unitVal)data[mm.unitCol]=unitVal;
-    if(amtVal)data[mm.amtCol]=amtVal;
-    if(existingRow){
-      const idx=DATA.meter.indexOf(existingRow)+1;
-      try{
-        const res=await apiPost({sheet:MAIN_METER_SHEET,action:'update_row',rowIndex:idx,data});
-        if(res.success){Object.assign(existingRow,data);saved++;}
-      }catch{}
-    }else{
-      const newRow={'เดือน/ปี':curMonth,'ห้องเลขที่':mm.code,'หน่วยน้ำ':'','หน่วยไฟ':'','ยอดน้ำ':'','ยอดไฟ':''};
-      Object.assign(newRow,data);
-      try{
+    const data={},sent={};
+    [['unit',mm.unitCol],['amt',mm.amtCol]].forEach(([f,col])=>{
+      const key=mm.code+'|'+f;
+      if(entries[key]!==undefined){data[col]=entries[key];sent[key]=entries[key];}
+    });
+    if(!Object.keys(data).length)continue;
+    let ok=false;
+    try{
+      const existingRow=findMainMeter(mm.code,curMonth);
+      if(existingRow){
+        const res=await apiPost({sheet:MAIN_METER_SHEET,action:'update_row',rowIndex:DATA.meter.indexOf(existingRow)+1,data});
+        if(res.success){Object.assign(existingRow,data);ok=true;}
+      }else{
+        const newRow={'เดือน/ปี':curMonth,'ห้องเลขที่':mm.code,'หน่วยน้ำ':'','หน่วยไฟ':'','ยอดน้ำ':'','ยอดไฟ':'',...data};
         const res=await apiPost({sheet:MAIN_METER_SHEET,action:'append_row',data:newRow});
-        if(res.success){DATA.meter.push(newRow);saved++;}
-      }catch{}
-    }
+        if(res.success){DATA.meter.push(newRow);ok=true;}
+      }
+    }catch{}
+    if(ok){saved++;Object.keys(sent).forEach(k=>{if(entries[k]===sent[k])delete entries[k];});}
+    else failed.push(mm.name);
   }
-  if(btn){btn.innerHTML=`✅ บันทึก ${saved} รายการ`;setTimeout(()=>{document.getElementById('mainMeterModal').remove();},1000);}
+  btn.innerHTML=orig;btn.disabled=false;
+  const toast=document.getElementById('meterSaveToast');
+  toast.textContent=failed.length?`✅ บันทึก ${saved} · ❌ ไม่สำเร็จ: ${failed.join(', ')} (ลองกดบันทึกอีกครั้ง)`:`✅ บันทึกสำเร็จ ${saved} มิเตอร์`;
+  toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),failed.length?7000:3500);
+  if(METER_STATE.mode==='main')renderMainMeters();
 }
 
 function setMeterType(type){
@@ -2042,6 +2106,7 @@ function getPrevMeterReading(code){
 
 function renderMeterEntry(){
   if(!dataLoaded){document.getElementById('meterEntryRows').innerHTML='<div class="empty" style="padding:20px;">ยังไม่ได้โหลดข้อมูล</div>';return;}
+  if(METER_STATE.mode==='main'){renderMainMeters();return;}
   const z=METER_STATE.zone.toUpperCase();
   const rooms=DATA.rooms.filter(r=>{
     if(z==='ALL')return true;
@@ -2229,6 +2294,11 @@ function updateMonthDisplay(){
 }
 
 async function changeMonth(delta){
+  if(document.getElementById('saveAllMeterBtn').disabled)return;
+  if(Object.keys(METER_STATE.entries).length||Object.keys(METER_STATE.mainEntries).length){
+    if(!confirm('มีเลขที่กรอกไว้แต่ยังไม่ได้บันทึก ถ้าเปลี่ยนเดือนเลขเหล่านี้จะหายไป\n\nเปลี่ยนเดือนเลยใช่ไหม?'))return;
+    METER_STATE.entries={};METER_STATE.mainEntries={};
+  }
   const msel=document.getElementById('meterEntryMonthSel');
   const ysel=document.getElementById('meterEntryYearSel');
   let m=parseInt(msel.value)+delta;
