@@ -520,6 +520,13 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
       </div>
       <input class="search-box" id="tenantSearch2" placeholder="ค้นหาชื่อ / ห้อง / เบอร์..." oninput="renderTenants2()" style="width:100%;margin-top:10px;">
     </div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--text2);margin:0 2px 8px;">
+      <span>การจ่าย 6 เดือน:</span>
+      <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:4px;"></span>ตรงเวลา</span>
+      <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--yellow);margin-right:4px;"></span>เคยช้า</span>
+      <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:4px;"></span>ช้าถึงวันที่ 15+ 2 ครั้ง</span>
+      <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--text3);margin-right:4px;"></span>ยังไม่มีประวัติ</span>
+    </div>
     <div id="tenantList2"></div>
   </div>
 
@@ -3544,15 +3551,36 @@ function setTenantStatus2(s){
   renderTenants2();
 }
 
-function getPaymentDot(tenantCode){
-  // Calculate payment rating based on recent bills
-  const bills=DATA.bills.filter(b=>normCode(b['ห้องเลขที่'])===normCode(tenantCode));
-  if(!bills.length)return'var(--text3)';
-  const recent=bills.slice(-3);
-  const unpaid=recent.filter(b=>!b['สถานะ']||b['สถานะ']==='ค้างชำระ').length;
-  const late=recent.filter(b=>b['สถานะ']&&b['สถานะ'].includes('ชำระ')&&parseInt((b['วันที่ชำระ']||'').split('/')[0])>10).length;
-  if(unpaid>0)return'var(--red)';
-  if(late>1)return'var(--yellow)';
+// จุดสี = นิสัยการจ่ายของผู้เช่า (นับตามรหัสผู้เช่า ไม่ใช่ห้อง) จากบิลที่ครบกำหนดแล้ว 6 เดือนล่าสุด
+// กำหนดจ่าย = วันที่ 5 ของเดือนถัดจากเดือนในบิล · แดง: จ่ายวันที่ 15 ขึ้นไป 2 ครั้ง · เหลือง: จ่ายหลังวันที่ 5 1 ครั้ง
+// หลายห้องในเดือนเดียวกันนับเป็น 1 ครั้ง (ใช้ใบที่ช้าสุด) · ยังไม่จ่ายและเลยกำหนด = นับช้าถึงวันนี้
+function billDaysLate(b,now){
+  const p=(b['เดือน/ปี']||'').split('/').map(Number);
+  if(p.length!==2||!p[0]||!p[1])return null;
+  const due=Date.UTC(p[1]-543,p[0],5);
+  const today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate());
+  if(today<=due)return null;
+  let end=today;
+  if(b['สถานะ']==='ชำระแล้ว'){
+    const d=String(b['วันที่ชำระ']||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if(!d)return null;
+    const y=+d[3];
+    end=Date.UTC(y>2400?y-543:y,+d[2]-1,+d[1]);
+  }
+  return Math.round((end-due)/86400000);
+}
+function getPaymentDot(tenantId,now=new Date()){
+  const worst={};
+  DATA.bills.forEach(b=>{
+    if((b['รหัสผู้เช่า']||'')!==tenantId)return;
+    const late=billDaysLate(b,now);if(late===null)return;
+    const m=b['เดือน/ปี'];
+    if(worst[m]===undefined||late>worst[m])worst[m]=late;
+  });
+  const recent=sortMonths(Object.keys(worst)).slice(-6).map(m=>worst[m]);
+  if(!recent.length)return'var(--text3)';
+  if(recent.filter(d=>d>=10).length>=2)return'var(--red)';
+  if(recent.some(d=>d>=1))return'var(--yellow)';
   return'var(--green)';
 }
 
@@ -3617,7 +3645,7 @@ function renderTenants2(){
     }
 
     // Payment dot
-    const payColor=getPaymentDot(rooms[0]['ห้องเลขที่']||'');
+    const payColor=getPaymentDot(t['รหัสผู้เช่า']||'');
 
     // Duration from earliest entry
     const dates=rooms.map(r=>r['วันที่เข้าอยู่']).filter(Boolean);
