@@ -525,7 +525,6 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
       <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:4px;"></span>ตรงเวลา</span>
       <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--yellow);margin-right:4px;"></span>เคยช้า</span>
       <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:4px;"></span>ช้าถึงวันที่ 15+ 2 ครั้ง</span>
-      <span style="white-space:nowrap;"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--text3);margin-right:4px;"></span>ยังไม่มีประวัติ</span>
     </div>
     <div id="tenantList2"></div>
   </div>
@@ -3578,7 +3577,7 @@ function getPaymentDot(tenantId,now=new Date()){
     if(worst[m]===undefined||late>worst[m])worst[m]=late;
   });
   const recent=sortMonths(Object.keys(worst)).slice(-6).map(m=>worst[m]);
-  if(!recent.length)return'var(--text3)';
+  if(!recent.length)return'';
   if(recent.filter(d=>d>=10).length>=2)return'var(--red)';
   if(recent.some(d=>d>=1))return'var(--yellow)';
   return'var(--green)';
@@ -3675,7 +3674,7 @@ function renderTenants2(){
           ${dur?`<span style="font-size:11px;font-family:var(--mono);font-weight:600;color:var(--green);white-space:nowrap;">${dur}</span>`:''}
         </div>
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-          <div style="width:7px;height:7px;border-radius:50%;background:${payColor};flex-shrink:0;"></div>
+          ${payColor?`<div style="width:7px;height:7px;border-radius:50%;background:${payColor};flex-shrink:0;"></div>`:''}
           <span style="font-size:11px;color:var(--text2);">${t['เบอร์โทร']||'—'}</span>
           <span style="width:1px;height:12px;background:var(--border2);display:inline-block;flex-shrink:0;"></span>
           ${badgeHtml}
