@@ -334,8 +334,20 @@ if(sessionStorage.getItem('athome_auth')){document.addEventListener('DOMContentL
     </div>
     <div id="billSummary" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px;"></div>
     <button id="generateBillBtn" onclick="generateBills()" style="width:100%;padding:12px;background:var(--yellow);color:#000;border:none;border-radius:10px;font-size:14px;font-weight:700;font-family:var(--font);cursor:pointer;margin-bottom:10px;display:none;"><i class="ti ti-bolt" style="font-size:16px;vertical-align:-2px;"></i> คำนวณบิลจากมิเตอร์</button>
+    <button onclick="openSlips()" style="width:100%;padding:11px;background:var(--surface);color:var(--text);border:1px solid var(--border2);border-radius:10px;font-size:13px;font-weight:700;font-family:var(--font);cursor:pointer;margin-bottom:10px;"><i class="ti ti-file-check" style="font-size:16px;vertical-align:-2px;color:var(--green);"></i> สลิปที่ส่งมาเดือนนี้</button>
     <input class="search-box" id="billSearch" placeholder="ค้นหาห้อง / ชื่อ / ยอด..." oninput="renderBillsTable()" style="width:100%;margin-bottom:10px;">
     <div id="billsTable"></div>
+  </div>
+
+  <!-- SLIPS -->
+  <div class="page" id="page-slips">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+      <button onclick="closeBillDetail()" aria-label="กลับ" style="background:var(--surface);border:1px solid var(--border);color:var(--green);font-size:20px;cursor:pointer;width:34px;height:34px;border-radius:8px;font-weight:700;">←</button>
+      <div style="flex:1;"><div style="font-size:15px;font-weight:700;">สลิปที่ส่งมา</div><div id="slipMonth" style="font-size:11px;color:var(--text2);"></div></div>
+      <button onclick="openSlips()" aria-label="โหลดใหม่" style="background:var(--surface);border:1px solid var(--border);color:var(--text);width:34px;height:34px;border-radius:8px;cursor:pointer;"><i class="ti ti-refresh"></i></button>
+    </div>
+    <div id="slipSummary" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px;"></div>
+    <div id="slipList"></div>
   </div>
 
   <!-- BILL DETAIL -->
@@ -1265,6 +1277,76 @@ function renderBillsTable(){
     }
   });
   document.getElementById('billsTable').innerHTML=html||'<div class="empty">ไม่พบข้อมูล</div>';
+}
+
+/* ===== SLIPS (บอทสลิปลงบันทึกไว้ในชีท "สลิป") ===== */
+let slipRows=[];
+// สลิปที่ยังจับคู่บิลไม่ได้จะไม่มีเดือน — ถือว่าเป็นค่าเช่าของเดือนก่อนวันที่ส่ง (ส่งวันที่ 25 ขึ้นไป = เดือนนั้นเอง)
+function slipBillMonth(r){
+  if(r['เดือน/ปี'])return r['เดือน/ปี'];
+  const p=String(r['เวลา']||'').match(/^(\d+)\/(\d+)\/(\d+)/);if(!p)return'';
+  const m=String(+p[2]).padStart(2,'0')+'/'+(+p[3]<2400?+p[3]+543:+p[3]);
+  return +p[1]>=25?m:calcPrevMonth(m);
+}
+async function openSlips(){
+  const month=billCurrentMonth;
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById('page-slips').classList.add('active');
+  const sa=document.getElementById('scrollArea');if(sa)sa.scrollTop=0;
+  document.getElementById('slipMonth').textContent='บิลเดือน '+formatMonthFull(month);
+  document.getElementById('slipSummary').innerHTML='';
+  const list=document.getElementById('slipList');
+  list.innerHTML='<div class="empty">กำลังโหลด...</div>';
+  try{
+    const[slips,bills]=await Promise.all([fetchSheet('สลิป'),fetchSheet('บิลรายเดือน',month)]);
+    slipRows=slips.map((r,i)=>({...r,_row:i+1}));
+    // บอทลงบิลในชีทโดยตรง แอปที่เปิดค้างไว้จึงต้องดึงบิลเดือนนี้มาทับ
+    bills.forEach(n=>{const o=DATA.bills.find(x=>rowKey(x)===rowKey(n));if(o)Object.assign(o,n);else DATA.bills.push(n);});
+    saveCachedData();
+    renderSlips();
+  }catch(e){list.innerHTML='<div class="empty"></div>';list.firstChild.textContent='โหลดไม่สำเร็จ: '+e.message;}
+}
+function renderSlips(){
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const rows=slipRows.filter(r=>r['โหมด']==='จริง'&&slipBillMonth(r)===billCurrentMonth);
+  const posted=rows.filter(r=>r['ผล']==='จ่ายครบ'||r['ผล']==='จ่ายบางส่วน');
+  const review=rows.filter(r=>['รอตรวจ','ผิดบัญชี','รอธนาคาร'].includes(r['ผล']));
+  const open=review.filter(r=>!r['ตรวจแล้ว']);
+  const sum=a=>a.reduce((t,r)=>t+fmtN(r['ยอดโอน']),0);
+  const card=(t,n,amt,c)=>`<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 8px;text-align:center;"><div style="font-size:10px;color:var(--text2);">${t}</div><div style="font-family:var(--mono);font-size:16px;font-weight:700;color:var(--text);">${n} ใบ</div><div style="font-family:var(--mono);font-size:16px;font-weight:700;color:${c};margin-top:3px;">฿${fmt(amt)}</div></div>`;
+  document.getElementById('slipSummary').innerHTML=card('ลงบิลแล้ว',posted.length,sum(posted),'var(--green)')+card('ต้องดูเอง',open.length,sum(open),'var(--red)')+card('รวม',posted.length+review.length,sum(posted)+sum(review),'var(--yellow)');
+  const item=r=>{
+    const room=r['ห้องเลขที่']||'ไม่รู้ห้อง',isPosted=posted.includes(r),done=!!r['ตรวจแล้ว'];
+    const idx=DATA.bills.findIndex(b=>normCode(b['ห้องเลขที่'])===normCode(room)&&b['เดือน/ปี']===billCurrentMonth);
+    const color=r['ผล']==='จ่ายครบ'||done?'var(--green)':r['ผล']==='จ่ายบางส่วน'||r['ผล']==='รอธนาคาร'?'var(--yellow)':'var(--red)';
+    let note='';
+    if(isPosted&&idx>=0){
+      const slipSum=sum(posted.filter(x=>normCode(x['ห้องเลขที่'])===normCode(room))),paid=fmtN(DATA.bills[idx]['ยอดชำระ']);
+      if(Math.abs(slipSum-paid)>=0.01)note=`⚠️ ยอดชำระในบิล ฿${fmt(paid)} ไม่เท่ากับสลิปรวม ฿${fmt(slipSum)}`;
+      else if(r['ผล']==='จ่ายบางส่วน')note='คงเหลือ ฿'+fmt(r['คงเหลือ']);
+    }else if(!isPosted)note=String(r['รายละเอียด']||'').split('\n').join(' · ');
+    return`<div style="background:var(--surface);border:1px solid var(--border2);border-radius:10px;margin-bottom:8px;padding:10px 12px;${done?'opacity:0.6;':''}">
+      <div ${idx>=0?`onclick="openBillDetail(${idx})"`:''} style="display:flex;align-items:center;gap:8px;${idx>=0?'cursor:pointer;':''}">
+        <span style="background:#2a1a3a;color:#c084fc;font-family:var(--mono);font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;flex-shrink:0;">${esc(room)}</span>
+        <div style="flex:1;min-width:0;"><div style="font-size:12px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r['ผู้โอน']||'—')}</div><div style="font-size:10px;color:var(--text2);">${esc(r['วันที่โอน']||r['เวลา'])}</div></div>
+        <span style="font-family:var(--mono);font-size:14px;font-weight:700;color:var(--yellow);flex-shrink:0;">฿${fmt(r['ยอดโอน'])}</span>
+        <span style="color:${color};font-size:11px;font-weight:600;flex-shrink:0;">${done?'ตรวจแล้ว':esc(r['ผล'])}</span>
+      </div>
+      ${note?`<div style="font-size:11px;color:var(--text2);margin-top:6px;">${esc(note)}</div>`:''}
+      ${!isPosted&&!done&&r['ผล']!=='รอธนาคาร'?`<button onclick="markSlipChecked(${r._row},this)" style="margin-top:8px;padding:7px 12px;background:transparent;border:1px solid var(--green);color:var(--green);border-radius:8px;font-family:var(--font);font-size:12px;font-weight:700;cursor:pointer;">ตรวจแล้ว</button>`:''}
+    </div>`;
+  };
+  const sec=(t,a)=>a.length?`<div style="font-size:11px;font-weight:600;margin:10px 0 6px 2px;color:var(--text2);">${t}</div>`+a.map(item).join(''):'';
+  document.getElementById('slipList').innerHTML=(sec('ต้องดูเอง',open)+sec('ลงบิลแล้ว',posted)+sec('ตรวจแล้ว',review.filter(r=>r['ตรวจแล้ว'])))||'<div class="empty">ยังไม่มีสลิปของเดือนนี้</div>';
+}
+async function markSlipChecked(row,btn){
+  btn.disabled=true;btn.textContent='กำลังบันทึก...';
+  try{
+    const res=await apiPost({sheet:'สลิป',action:'update_row',rowIndex:row,data:{'ตรวจแล้ว':formatDateThaiWithTime(new Date())}});
+    if(!res.success)throw new Error(res.error||'');
+    slipRows.find(r=>r._row===row)['ตรวจแล้ว']='1';
+    renderSlips();
+  }catch(e){alert('บันทึกไม่สำเร็จ: '+e.message);btn.disabled=false;btn.textContent='ตรวจแล้ว';}
 }
 
 let bdVacantCode='';
