@@ -1308,7 +1308,9 @@ async function openSlips(){
 }
 function renderSlips(){
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const rows=slipRows.filter(r=>r['โหมด']==='จริง'&&slipBillMonth(r)===billCurrentMonth);
+  // ใบที่โอนล่าสุดอยู่บนสุด
+  const at=r=>+parseThai(String(r['วันที่โอน']||r['เวลา']||''))||0;
+  const rows=slipRows.filter(r=>r['โหมด']==='จริง'&&slipBillMonth(r)===billCurrentMonth).sort((a,b)=>at(b)-at(a)||b._row-a._row);
   const posted=rows.filter(r=>r['ผล']==='จ่ายครบ'||r['ผล']==='จ่ายบางส่วน');
   const review=rows.filter(r=>['รอตรวจ','ผิดบัญชี','รอธนาคาร'].includes(r['ผล']));
   const open=review.filter(r=>!r['ตรวจแล้ว']);
